@@ -30,12 +30,31 @@ process.stdout.write(JSON.stringify(sorted) + "\\n");
 
 
 def main() -> None:
+    if not ENTRY.strip():
+        raise ValueError("entry is empty or whitespace-only")
     if not 1 <= len(ENTRY) <= 1000:
         raise ValueError(f"entry is {len(ENTRY)} characters, gate is 1-1000")
-    os.makedirs("/output", exist_ok=True)
     data = ENTRY.encode("utf-8")
-    with open("/output/entry.txt", "wb") as handle:
-        handle.write(data)
+    # 1000 UTF-8 characters occupy at most 4000 bytes.
+    if not 1 <= len(data) <= 4000:
+        raise ValueError(f"entry is {len(data)} UTF-8 bytes, limit is 4000")
+    os.makedirs("/output", exist_ok=True)
+    # Write atomically: a temp file in the same directory, then
+    # os.replace, so readers never see a partial entry.txt.
+    tmp_path = f"/output/.entry.txt.tmp.{os.getpid()}"
+    try:
+        with open(tmp_path, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, "/output/entry.txt")
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     digest = hashlib.sha256(data).hexdigest()
     print(f"wrote /output/entry.txt: {len(ENTRY)} chars, sha256 {digest}")
 
